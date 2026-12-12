@@ -73,7 +73,7 @@ describe("compiler", () => {
     assert.strictEqual(check(), true);
   });
 
-  it.skip("should transform AST when options.ast truthy", () => {
+  it("should transform AST when options.ast truthy", () => {
     function isVarDecl(node, names) {
       assert.strictEqual(node.type, "VariableDeclaration");
       assert.deepEqual(node.declarations.map((decl) => decl.id.name), names);
@@ -95,7 +95,8 @@ describe("compiler", () => {
       "export default foo + bar;"
     ].join("\n");
 
-    const result = compile(code, { ast: true });
+    // This checks the unwrapped Program, not the async function body.
+    const result = compile(code, { ast: true, topLevelAwait: false });
     let ast = result.ast;
 
     if (ast.type === "File") {
@@ -290,7 +291,7 @@ describe("compiler", () => {
     assert.ok(! removeWrapper(defaultType).startsWith('"use strict"'), defaultType);
   });
 
-  it.skip("should transform default export declaration to expression", () => {
+  it("should transform default export declaration to expression", () => {
     function parse(code) {
       const result = compile(code, { ast: true });
       let ast = result.ast;
