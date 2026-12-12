@@ -43,6 +43,39 @@ try {
   assert.deepStrictEqual(run("babel", false, "0.25.5"), [1, 1]);
   assert.deepStrictEqual(run("babel", false, null, { avoidModernSyntax: true }), [1, 1]);
   assert.strictEqual(entries().length, 5);
+  // Changing a built-in parser after loading the hook must invalidate
+  // both the disk hit and the hook's in-memory entry for the same source.
+  for (const parser of ["acorn", "babel", "top-level"]) {
+    if (parser === "top-level") assert.deepStrictEqual(run(parser, false), [1, 1]);
+    const reader = require.resolve("../lib/parsers/" + parser);
+    const script = `
+      const assert = require("assert");
+      const compiler = require(${JSON.stringify(compiler)});
+      const compile = compiler.compile;
+      let calls = 0, tokens = 0;
+      compiler.compile = (...args) => { ++calls; return compile(...args); };
+      require(${JSON.stringify(modulePath)});
+      const options = require(${JSON.stringify(reader)}).options;
+      function load() {
+        delete require.cache[require.resolve("./test.js")];
+        assert.strictEqual(require("./test.js").value, 1);
+      }
+      load();
+      assert.strictEqual(calls, 0);
+      if (options.plugins) {
+        options.plugins.find(Array.isArray)[1].proposal = "fsharp";
+      } else {
+        options.onToken = () => ++tokens;
+      }
+      load();
+      assert.strictEqual(calls, 1);
+      if (!options.plugins) assert(tokens > 0);
+    `;
+    execFileSync(process.execPath, ["-e", script], {
+      cwd: dir, timeout: 10000, env: { ...process.env, REIFY_PARSER: parser,
+        REIFY_TLA: "false", REIFY_VERSION: "0.25.4" }
+    });
+  }
   fs.writeFileSync(file, 'import "assert"; export const value = 2;');
   fs.utimesSync(file, stamp, stamp);
   assert.deepStrictEqual(run("acorn", true), [2, 1]);
