@@ -15,7 +15,7 @@ if (utils.isREPL(rootModule)) {
 
   function transform(code, pkgInfo) {
     const cacheFilename = utils.getCacheFileName(null, code, pkgInfo);
-    const cacheValue = pkgInfo.cache[cacheFilename];
+    const cacheValue = cacheFilename === null ? void 0 : pkgInfo.cache[cacheFilename];
     return typeof cacheValue === "string"
       ? cacheValue
       : compile(code, { cacheFilename, pkgInfo });

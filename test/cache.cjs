@@ -46,6 +46,29 @@ try {
   fs.writeFileSync(file, 'import "assert"; export const value = 2;');
   fs.utimesSync(file, stamp, stamp);
   assert.deepStrictEqual(run("acorn", true), [2, 1]);
+  // The parser dependency must not itself use the consumer's parser.
+  fs.mkdirSync(path.join(dir, "node_modules"));
+  const custom = path.join(dir, "node_modules/parser.cjs");
+  const log = path.join(dir, "parser.log");
+  const acorn = require.resolve("../lib/parsers/acorn");
+  fs.writeFileSync(custom, `
+    const parse = require(${JSON.stringify(acorn)}).parse;
+    exports.parse = source => {
+      require("fs").appendFileSync(${JSON.stringify(log)}, "x");
+      return parse(source);
+    };
+  `);
+  const pkg = path.join(dir, "package.json");
+  const original = fs.readFileSync(pkg);
+  fs.writeFileSync(pkg, JSON.stringify({
+    ...JSON.parse(original), "@meteorjs/reify": { parser: custom }
+  }));
+  const count = entries().length;
+  assert.deepStrictEqual(run("acorn", false), [2, 1]);
+  assert.deepStrictEqual(run("acorn", false), [2, 1]);
+  assert.strictEqual(fs.readFileSync(log, "utf8"), "xx");
+  assert.strictEqual(entries().length, count);
+  fs.writeFileSync(pkg, original);
   fs.renameSync(cache, cache + "-old");
   fs.writeFileSync(cache, "not a directory");
   assert.deepStrictEqual(run("acorn", false), [2, 1]);

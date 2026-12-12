@@ -102,7 +102,7 @@ function check(test, compile) {
   }, test.id);
   if (test.trace) {
     const runtime = require("../lib/runtime");
-    const mod = { id: "contract/" + test.id, exports: {}, loaded: false };
+    const mod = { id: "contract/" + test.parser + "/" + test.id, exports: {}, loaded: false };
     runtime.enable(mod);
     Function("module", result.code)(mod);
     mod.loaded = true;

@@ -29,7 +29,7 @@ function extWrap(func, pkgInfo, mod, filePath) {
   const content = fs.readSource(filePath);
   const cacheFilename = utils.getCacheFileName(filePath, content, pkgInfo);
 
-  let cacheValue = cache[cacheFilename];
+  let cacheValue = cacheFilename === null ? void 0 : cache[cacheFilename];
 
   if (cacheValue === true) {
     const cacheFilePath = path.join(cachePath, cacheFilename);
