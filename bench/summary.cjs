@@ -1,0 +1,33 @@
+"use strict";
+
+const fs = require("fs");
+const rows = fs.readFileSync(process.argv[2], "utf8").trim().split("\n").map(line => JSON.parse(line));
+const quantile = (xs, q) => xs.slice().sort((a, b) => a - b)[Math.ceil(q * xs.length) - 1];
+const median = xs => quantile(xs, .5);
+
+// Resample complete pairs, not independent samples from the two arms.
+function interval(xs) {
+  let seed = 0x5eed;
+  const values = Array.from({ length: 5000 }, () => median(xs.map(() => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return xs[Math.floor(seed / 4294967296 * xs.length)];
+  })));
+  return [quantile(values, .025), quantile(values, .975)];
+}
+
+for (const name of new Set(rows.map(r => r.name))) {
+  const group = rows.filter(r => r.name === name);
+  const baseline = group.filter(r => r.arm === (process.argv[3] || "js"));
+  for (const arm of new Set(group.map(r => r.arm))) {
+    const data = group.filter(r => r.arm === arm);
+    const wall = data.map(r => r.wallMs);
+    const delta = baseline.map(b => 100 * (1 - data.find(r => r.pair === b.pair).wallMs / b.wallMs));
+    console.log(JSON.stringify({
+      name, arm, n: data.length, medianMs: median(wall), rangeMs: [Math.min(...wall), Math.max(...wall)],
+      p95Ms: wall.length >= 30 ? quantile(wall, .95) : undefined,
+      cpuMs: median(data.map(r => r.cpuMs)), rssMiB: median(data.map(r => r.rssKiB)) / 1024,
+      improvementPct: delta.length ? median(delta) : undefined,
+      ci95: delta.length >= 10 ? interval(delta) : undefined
+    }, (k, v) => typeof v === "number" ? +v.toFixed(3) : v));
+  }
+}
