@@ -1,8 +1,4 @@
-import {
-  join,
-  relative,
-  sep,
-} from "path";
+import { join } from "path";
 
 import {
   readdirSync,
@@ -17,18 +13,13 @@ function walk(dir) {
     const absPath = join(dir, item);
     const stat = statSync(absPath);
     if (stat.isDirectory()) {
-      walk(absPath);
-    } else if (stat.isFile()) {
-      const relPath = relative(__dirname, absPath);
-      const relParts = relPath.split(sep);
-
-      // Ignore cache files.
-      if (relParts[0] === ".cache") {
+      if (item === ".cache" || item === ".reify-cache" || item === ".reports") {
         return;
       }
-
+      walk(absPath);
+    } else if (stat.isFile()) {
       // Ignore non-.js files.
-      if (! /\.js$/.test(relPath)) {
+      if (! /\.js$/.test(item)) {
         return;
       }
 

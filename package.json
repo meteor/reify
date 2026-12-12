@@ -28,7 +28,7 @@
     "node": ">=4"
   },
   "scripts": {
-    "test": "test/run.sh"
+    "test": "node test/matrix.cjs"
   },
   "dependencies": {
     "acorn": "^8.8.1",

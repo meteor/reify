@@ -1,7 +1,6 @@
 import { topLevelAwaitEnabled } from './test-options';
 const assert = require('assert');
 const reify = require('../lib/runtime/index');
-import { importSync, importAsync, importAsyncEvaluated } from './tla/nested/parent.js';
 
 (topLevelAwaitEnabled ? describe : describe.skip) ('top level await', () => {
   
@@ -40,14 +39,18 @@ import { importSync, importAsync, importAsyncEvaluated } from './tla/nested/pare
   });
 
   describe('nested imports', () => {
+    let parent;
+    before(async () => {
+      parent = await require('./tla/nested/parent.js');
+    });
     it('should support async imports', () => {
-      const result = importSync();
+      const result = parent.importSync();
       assert.strictEqual(result.a, 3);
     });
     it('should throw for async module', () => {
       let err;
       try {
-        importAsync();
+        parent.importAsync();
       } catch (e) {
         err = e;
       }
@@ -55,7 +58,7 @@ import { importSync, importAsync, importAsyncEvaluated } from './tla/nested/pare
     });
     it('should allow nested import for evaluated async module', () => {
       // Will throw if test fails
-      importAsyncEvaluated();
+      parent.importAsyncEvaluated();
     });
   });
 
@@ -191,4 +194,12 @@ import { importSync, importAsync, importAsyncEvaluated } from './tla/nested/pare
   });
 });
 
-global.topLevelAwaitTestsLoaded = true;
+if (!topLevelAwaitEnabled) {
+  describe('disabled top level await', () => {
+    it('does not wrap an await expression or evaluate the async fixtures', () => {
+      const source = 'await 0';
+      assert.strictEqual(require('../lib/compiler').compile(source).code, source);
+      assert(!require.cache[require.resolve('./tla/nested/child-async-2.js')]);
+    });
+  });
+}

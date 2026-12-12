@@ -1,6 +1,8 @@
 .DS_Store
 *.log
 test/.cache
+test/.reports
+/coverage
 test/**/*.gz
 /node_modules
 .reify-cache
