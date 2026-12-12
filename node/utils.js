@@ -22,6 +22,7 @@ const DEFAULT_PKG_CONFIG = {
 const hasOwn = Object.prototype.hasOwnProperty;
 const maxSatisfyingCache = new FastObject;
 const reifySemVer = require("./version.js");
+const options = require("../lib/options.js");
 
 function getReifyRange(json, name) {
   const entry = json[name];
@@ -33,10 +34,13 @@ function getReifyRange(json, name) {
 function getCacheFileName(filePath, cacheKey, pkgInfo) {
   const ext = typeof filePath === "string" ? path.extname(filePath) : ".js";
 
-  // Take only the major and minor components of the reify version, so that
-  // we don't invalidate the cache every time a patch version is released.
+  // Include patch releases, effective compiler defaults and the disk format.
+  const defaults = options.cacheKey();
+  if (defaults === null || typeof pkgInfo.config.parser === "string") {
+    return null;
+  }
   return createHash("sha1")
-    .update(reifySemVer.major + "." + reifySemVer.minor)
+    .update("reify-2\0" + reifySemVer.version + "\0" + defaults)
     .update("\0")
     .update(utils.toString(filePath))
     .update("\0")
@@ -48,6 +52,10 @@ function getCacheFileName(filePath, cacheKey, pkgInfo) {
 }
 
 exports.getCacheFileName = getCacheFileName;
+
+exports.checksum = function (code) {
+  return createHash("sha1").update(code).digest("hex");
+};
 
 function getPkgInfo(dirPath) {
   dirPath = utils.toString(dirPath);

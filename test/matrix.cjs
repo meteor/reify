@@ -5,6 +5,8 @@ const { spawnSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 
+require("./cache.cjs");
+
 const reports = path.resolve(process.env.REIFY_REPORTS || "test/.reports", process.version);
 fs.mkdirSync(reports, { recursive: true });
 

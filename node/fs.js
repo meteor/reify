@@ -31,12 +31,6 @@ function fallbackReadFile(filePath, options) {
   return null;
 }
 
-function streamToBuffer(stream, bufferOrString) {
-  const result = [];
-  stream.on("data", chunk => result.push(chunk)).end(bufferOrString);
-  return Buffer.concat(result);
-}
-
 function isDirectory(thepath) {
   return fallbackIsDirectory(thepath);
 }
@@ -71,6 +65,13 @@ function mtime(filePath) {
 }
 
 exports.mtime = mtime;
+
+exports.readSource = function (filePath) {
+  if (path.extname(filePath) === ".gz") {
+    return zlib.gunzipSync(fs.readFileSync(filePath)).toString("utf8");
+  }
+  return fs.readFileSync(filePath, "utf8");
+};
 
 function readdir(dirPath) {
   try {
