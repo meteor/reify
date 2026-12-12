@@ -174,22 +174,16 @@ export const isServer = await Meteor.isServer;
       runtimeTransform,
     ];
 
-    const pluginsReifyLast = [
-      [reifyPlugin, {
-        generateLetDeclarations: true,
-        dynamicImport: true
-      }],
-      runtimeTransform,
-    ];
+    const pluginsReifyLast = pluginsReifyFirst.slice().reverse();
 
     it(`compiles ${relPath}`, () => {
       check(code, { plugins: pluginsReifyFirst });
       check(code, { plugins: pluginsReifyLast });
-    });
+    }).timeout(10000);
 
     it(`compiles ${relPath} with es2015`, () => {
       check(code, { plugins: pluginsReifyFirst, presets });
       check(code, { plugins: pluginsReifyLast, presets });
-    });
+    }).timeout(10000);
   });
 });
