@@ -3,6 +3,9 @@
 test/.cache
 test/.reports
 /coverage
+/native/target
+/native/*.node
+/*.tgz
 test/**/*.gz
 /node_modules
 .reify-cache
