@@ -86,6 +86,24 @@ describe("exceptional imports", () => {
 });
 
 describe("object-like module.exports", () => {
+  it("reuses the namespace across a Meteor HMR reset", () => {
+    const Entry = require("../lib/runtime/entry");
+    const id = "test/hmr";
+    const entry = Entry.getOrCreate(id, { id, exports: { old: 1 } });
+    entry.runSetters();
+    const ns = entry.namespace;
+    assert.strictEqual(ns.old, 1);
+    entry.getters = {};
+    entry.setters = {};
+    entry.module = null;
+    Object.keys(ns).forEach(key => { if (key !== "__esModule") delete ns[key]; });
+    const replacement = Entry.getOrCreate(id, { id, exports: { next: 2 } });
+    replacement.runSetters();
+    assert.strictEqual(replacement.namespace, ns);
+    assert.strictEqual(ns.next, 2);
+    assert(!("old" in ns));
+  });
+
   it("should expose their properties via `export * from ...`", () => {
     import { union, forEach } from "./export/all-lodash.js";
     assert.strictEqual(typeof union, "function");

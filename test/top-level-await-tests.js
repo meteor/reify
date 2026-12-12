@@ -5,6 +5,24 @@ const reify = require('../lib/runtime/index');
 (topLevelAwaitEnabled ? describe : describe.skip) ('top level await', () => {
   
   describe('evaluation order', () => {
+    it("links a cycle once and resumes the parent after a microtask", async () => {
+      const events = global.cycleEvents = [];
+      try {
+        const result = require("./tla/cycle/a");
+        assert(result instanceof Promise);
+        assert.strictEqual(Object.prototype.propertyIsEnumerable.call(
+          result, "__reifyAsyncModule"), false);
+        events.push("required");
+        Promise.resolve().then(() => events.push("tick"));
+        const first = await result;
+        assert.strictEqual(first.fromB(), "a");
+        assert.strictEqual(await require("./tla/cycle/a"), first);
+        assert.deepStrictEqual(events, ["b:start", "required", "b:end", "tick", "a"]);
+      } finally {
+        delete global.cycleEvents;
+      }
+    });
+
     let logs = [];
     beforeEach(() => {
       logs = [];
@@ -75,7 +93,7 @@ const reify = require('../lib/runtime/index');
 
   it('should set __reifyAsyncModule on promise returned by require', async () => {
     const exportsPromise = require('./tla/async-module.js');
-    assert(exportsPromise.__reifyAsyncModule, true);
+    assert.strictEqual(exportsPromise.__reifyAsyncModule, await exportsPromise);
   });
 
   it('should run setters after module finished', async () => {

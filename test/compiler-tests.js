@@ -29,6 +29,26 @@ function removeWrapper(compiled) {
 }
 
 describe("compiler", () => {
+  it("matches the exact text, error and evaluation contracts", () => {
+    const { fixtures, check } = require("./contracts.cjs");
+    for (const test of fixtures(process.env.REIFY_PARSER || "acorn")) check(test, compile);
+  });
+
+  it("preserves parser identity, callback count and thrown errors", () => {
+    let calls = 0;
+    const error = new Error("custom");
+    const parse = () => { ++calls; throw error; };
+    assert.strictEqual(compile("42", { parse }).identical, true);
+    assert.strictEqual(calls, 0);
+    assert.throws(() => compile("export const n=1;", { parse }), e => e === error);
+    assert.strictEqual(calls, 1);
+    const ast = require("../lib/parsers/acorn").parse("42");
+    assert.strictEqual(compile("42", { ast: true, parse: () => ast }).ast, ast);
+    assert.strictEqual(require("../lib/parsers/babylon").parse, require("../lib/parsers/babel").parse);
+    const top = require("../lib/parsers/top-level").parse("export function f(){return 1;}");
+    assert.deepStrictEqual(top.body[0].declaration.body.body, []);
+  });
+
   it("terminates for a dollar export followed by a source map URL (#13)", () => {
     const script = `
       const { compile, makeUniqueId } = require(${JSON.stringify(require.resolve("../lib/compiler"))});
