@@ -1,6 +1,7 @@
 "use strict";
 
 const fs = require("fs");
+const assert = require("assert");
 const rows = fs.readFileSync(process.argv[2], "utf8").trim().split("\n").map(line => JSON.parse(line));
 const quantile = (xs, q) => xs.slice().sort((a, b) => a - b)[Math.ceil(q * xs.length) - 1];
 const median = xs => quantile(xs, .5);
@@ -18,10 +19,18 @@ function interval(xs) {
 for (const name of new Set(rows.map(r => r.name))) {
   const group = rows.filter(r => r.name === name);
   const baseline = group.filter(r => r.arm === (process.argv[3] || "js"));
+  assert(baseline.length, `Missing baseline: ${name}`);
+  const pairs = new Set(baseline.map(r => r.pair));
+  assert.strictEqual(pairs.size, baseline.length, `Duplicate baseline pair: ${name}`);
+  assert.deepStrictEqual(new Set(group.map(r => r.arm)), new Set(["stock", "js"]));
   for (const arm of new Set(group.map(r => r.arm))) {
     const data = group.filter(r => r.arm === arm);
     const wall = data.map(r => r.wallMs);
-    const delta = baseline.map(b => 100 * (1 - data.find(r => r.pair === b.pair).wallMs / b.wallMs));
+    const paired = new Map(data.map(r => [r.pair, r.wallMs]));
+    assert.strictEqual(paired.size, data.length, `Duplicate pair: ${name}/${arm}`);
+    assert(wall.every(v => Number.isFinite(v) && v > 0), `Invalid duration: ${name}/${arm}`);
+    assert.deepStrictEqual(new Set(paired.keys()), pairs, `Incomplete pairs: ${name}/${arm}`);
+    const delta = baseline.map(b => 100 * (1 - paired.get(b.pair) / b.wallMs));
     console.log(JSON.stringify({
       name, arm, n: data.length, medianMs: median(wall), rangeMs: [Math.min(...wall), Math.max(...wall)],
       p95Ms: wall.length >= 30 ? quantile(wall, .95) : undefined,

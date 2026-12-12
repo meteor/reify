@@ -72,15 +72,14 @@ function measure(arm, name) {
     arm, name, parser, node: process.version, files: files.length, bytes, outputBytes,
     identical: results.filter(r => r.identical).length, hash: digest.digest("hex"),
     loops, loadMs, wallMs, cpuMs: (usage.user + usage.system) / 1000 / loops,
-    mibPerSec: bytes / 1048.576 / wallMs, rssKiB: rss, heapStart, heapEnd, heapAfterGC: heap(),
-    engines: compiler.engineStats && compiler.engineStats()
+    mibPerSec: bytes / 1048.576 / wallMs, rssKiB: rss, heapStart, heapEnd, heapAfterGC: heap()
   };
 }
 
 if (process.argv[2] === "--child") {
   console.log(JSON.stringify(measure(process.argv[3], process.argv[4])));
 } else {
-  const arms = (env.ARMS || "stock,js").split(",");
+  const arms = ["stock", "js"];
   const trials = Number(env.TRIALS || 30);
   const names = process.argv.slice(2);
   if (!names.length) names.push("first", "small", "plain", "comment");
@@ -90,7 +89,7 @@ if (process.argv[2] === "--child") {
       for (const arm of pair % 2 ? arms.slice().reverse() : arms) {
         const row = JSON.parse(execFileSync(process.execPath, [
           "--expose-gc", __filename, "--child", arm, name
-        ], { env: { ...env, REIFY_ENGINE: arm === "stock" ? "js" : arm }, timeout: 120000 }));
+        ], { timeout: 120000 }));
         if (hash && hash !== row.hash) throw new Error(`Output mismatch: ${name}/${arm}`);
         hash = row.hash;
         console.log(JSON.stringify({ pair, ...row }));

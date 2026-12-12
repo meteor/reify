@@ -30,6 +30,33 @@ AssertionError: 4 === 5
   ...
 ```
 
+Testing the JavaScript compiler
+---
+
+Run `npm ci` and `npm test` from this checkout. The runner uses the Node
+executable that launched it. CI covers Node 14, 16, 18, 20, 22, 24 and 26.
+Each run checks loader cache transitions, then runs Babel and Acorn with
+top-level await off and on, cold and warm. See `test/.reports/<version>/`
+for test identities and pending flags. The matrix owns its fixture caches,
+so use separate checkouts for concurrent runs.
+
+The loader reads source on hits, checks cached bytes and includes the
+parser version, compiler settings and full Reify version in cache keys.
+Custom parsers and changed parser options bypass reuse. Existing cache
+entries are ignored. Benchmark warm loads separately when evaluating the
+cost of this validation.
+
+To compare text compilation with a second installed checkout, use a
+current Node and the same dependency versions in both trees:
+
+```sh
+STOCK_REIFY=/path/to/stock node bench/compile.cjs first small plain comment > trials.jsonl
+node bench/summary.cjs trials.jsonl stock
+```
+
+The benchmark alternates fresh processes, verifies identical output hashes
+and reports the paired median improvement with a bootstrap interval.
+
 How it works
 ---
 
