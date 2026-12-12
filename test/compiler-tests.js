@@ -29,6 +29,19 @@ function removeWrapper(compiled) {
 }
 
 describe("compiler", () => {
+  it("terminates for a dollar export followed by a source map URL (#13)", () => {
+    const script = `
+      const { compile, makeUniqueId } = require(${JSON.stringify(require.resolve("../lib/compiler"))});
+      const assert = require("assert");
+      compile("export{$ as whatever};//# sourceMappingURL=index.mjs.map");
+      assert.strictEqual(makeUniqueId("$", "$ $3"), "$4");
+      assert(compile("export let n=1; \\\\u006e++;").code.includes("runSetters"));
+    `;
+    require("child_process").execFileSync(process.execPath, [
+      "--max-old-space-size=96", "-e", script
+    ], { timeout: 5000 });
+  }).timeout(7000);
+
   it("should not get confused by string literals", () => {
     assert.strictEqual(
       'a; import b from "c"; d',
