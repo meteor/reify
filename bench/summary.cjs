@@ -22,19 +22,25 @@ for (const name of new Set(rows.map(r => r.name))) {
   assert(baseline.length, `Missing baseline: ${name}`);
   const pairs = new Set(baseline.map(r => r.pair));
   assert.strictEqual(pairs.size, baseline.length, `Duplicate baseline pair: ${name}`);
-  assert.deepStrictEqual(new Set(group.map(r => r.arm)), new Set(["stock", "js"]));
   for (const arm of new Set(group.map(r => r.arm))) {
     const data = group.filter(r => r.arm === arm);
     const wall = data.map(r => r.wallMs);
     const paired = new Map(data.map(r => [r.pair, r.wallMs]));
     assert.strictEqual(paired.size, data.length, `Duplicate pair: ${name}/${arm}`);
     assert(wall.every(v => Number.isFinite(v) && v > 0), `Invalid duration: ${name}/${arm}`);
-    assert.deepStrictEqual(new Set(paired.keys()), pairs, `Incomplete pairs: ${name}/${arm}`);
+    if (pairs.size) assert.deepStrictEqual(new Set(paired.keys()), pairs, `Incomplete pairs: ${name}/${arm}`);
     const delta = baseline.map(b => 100 * (1 - paired.get(b.pair) / b.wallMs));
+    const rss = new Map(data.map(r => [r.pair, r.rssKiB]));
+    const memory = baseline.every(b => b.rssKiB > 0 && rss.get(b.pair) > 0)
+      ? baseline.map(b => 100 * (1 - rss.get(b.pair) / b.rssKiB)) : [];
     console.log(JSON.stringify({
       name, arm, n: data.length, medianMs: median(wall), rangeMs: [Math.min(...wall), Math.max(...wall)],
       p95Ms: wall.length >= 30 ? quantile(wall, .95) : undefined,
-      cpuMs: median(data.map(r => r.cpuMs)), rssMiB: median(data.map(r => r.rssKiB)) / 1024,
+      cpuMs: median(data.map(r => r.cpuMs)),
+      rssMiB: data[0].rssKiB ? median(data.map(r => r.rssKiB)) / 1024 : undefined,
+      rssImprovementPct: memory.length ? median(memory) : undefined,
+      rssCi95: memory.length >= 10 ? interval(memory) : undefined,
+      treeMiB: data[0].treeKiB ? median(data.map(r => r.treeKiB)) / 1024 : undefined,
       improvementPct: delta.length ? median(delta) : undefined,
       ci95: delta.length >= 10 ? interval(delta) : undefined
     }, (k, v) => typeof v === "number" ? +v.toFixed(3) : v));

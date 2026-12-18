@@ -1,5 +1,5 @@
 import assert from "assert";
-import { relative } from "path";
+import { relative, sep } from "path";
 import {
   compile,
   transform,
@@ -21,7 +21,7 @@ describe("compiler.transform", () => {
   function check(options) {
     Object.keys(files).forEach(function (absPath) {
       if (typeof options.reject === "function" &&
-          options.reject(relative(__dirname, absPath))) {
+          options.reject(relative(__dirname, absPath).split(sep).join("/"))) {
         return;
       }
 

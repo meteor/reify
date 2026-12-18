@@ -23,6 +23,9 @@ const hasOwn = Object.prototype.hasOwnProperty;
 const maxSatisfyingCache = new FastObject;
 const reifySemVer = require("./version.js");
 const options = require("../lib/options.js");
+const engineMode = process.env.REIFY_ENGINE || "js";
+const engineKey = ["auto", "shadow", "native-required"].indexOf(engineMode) < 0
+  ? "js" : engineMode + ":" + require("./engine.js").revision;
 
 function getReifyRange(json, name) {
   const entry = json[name];
@@ -40,7 +43,7 @@ function getCacheFileName(filePath, cacheKey, pkgInfo) {
     return null;
   }
   return createHash("sha1")
-    .update("reify-2\0" + reifySemVer.version + "\0" + defaults)
+    .update("reify-2\0" + reifySemVer.version + "\0" + engineKey + "\0" + defaults)
     .update("\0")
     .update(utils.toString(filePath))
     .update("\0")

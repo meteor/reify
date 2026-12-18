@@ -57,6 +57,46 @@ node bench/summary.cjs trials.jsonl stock
 The benchmark alternates fresh processes, verifies identical output hashes
 and reports the paired median improvement with a bootstrap interval.
 
+Trying the Rust text compiler
+---
+
+This checkout has an experimental Node-API addon. It transforms source
+strings and emits the same Reify runtime calls. It does not replace the
+runtime, the Babel plugin, AST transforms or the Node loader. JavaScript
+is the default. There is no native install step in the published package.
+
+Use a current Node and npm and Rust 1.94.0. After `npm ci`, run:
+
+```sh
+cargo test --locked --manifest-path native/Cargo.toml
+npm run build:native
+npm run test:native
+node bench/corpus.cjs
+npm run test:packed -- --native
+REIFY_ENGINE=shadow REIFY_EXPECT_NATIVE=1 npm test
+```
+
+In a new process, `REIFY_ENGINE=shadow` compares native successes with
+JavaScript and returns the JS output. `auto` uses native successes.
+Unsupported inputs, customized parsers, and missing or disabled addons
+use JS. Unexpected loader and compiler failures propagate. Check
+`require("./node/engine").stats` in that process for accepted calls and
+refusals. `native-required` makes every refusal an error, even a no-op.
+Unset the variable and restart to return to JS.
+
+For a paired compiler benchmark, set `METEOR_CHECKOUT` to a clean Core
+checkout at the revision you want to test. Write results outside the
+repository and compare the same inputs in fresh processes:
+
+```sh
+ARMS=js,auto node bench/compile.cjs meteor-transform > ../trials.jsonl
+node bench/summary.cjs ../trials.jsonl js
+```
+
+Check `engines.accepted` as well as output hashes. These times measure
+the compiler, not a Meteor build. The local wrapper and matching platform
+tarball are for isolated tests. Keep them out of shared caches.
+
 How it works
 ---
 

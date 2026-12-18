@@ -39,6 +39,16 @@ async function run() {
   }
   mocha.run(failures => {
     process.exitCode = failures ? 1 : 0;
+    if (process.env.REIFY_EXPECT_NATIVE === "1") {
+      const { stats } = require("../node/engine");
+      console.log("Native:", JSON.stringify(stats));
+      // Some tests explicitly select Acorn even in a Babel cell. The
+      // differential suite verifies the parser of each individual call.
+      if (process.env.REIFY_PARSER === "acorn" && !stats.accepted) {
+        console.error("Expected at least one native compilation in this Acorn cell");
+        process.exitCode = 1;
+      }
+    }
   });
 }
 

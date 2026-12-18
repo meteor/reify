@@ -11,7 +11,7 @@ const entries = () => fs.readdirSync(cache);
 const modulePath = require.resolve("../node");
 const compiler = require.resolve("../lib/compiler");
 
-function run(parser, tla, version, defaults) {
+function run(parser, tla, version, defaults, engine = process.env.REIFY_ENGINE || "js") {
   const script = `
     const c = require(${JSON.stringify(compiler)});
     const compile = c.compile;
@@ -23,7 +23,8 @@ function run(parser, tla, version, defaults) {
   `;
   return JSON.parse(execFileSync(process.execPath, ["-e", script], {
     cwd: dir, env: Object.assign({}, process.env, {
-      REIFY_TLA: String(tla), REIFY_PARSER: parser, REIFY_VERSION: version || "0.25.4"
+      REIFY_TLA: String(tla), REIFY_PARSER: parser, REIFY_VERSION: version || "0.25.4",
+      REIFY_ENGINE: engine
     }), timeout: 10000
   }));
 }
@@ -79,6 +80,10 @@ try {
   fs.writeFileSync(file, 'import "assert"; export const value = 2;');
   fs.utimesSync(file, stamp, stamp);
   assert.deepStrictEqual(run("acorn", true), [2, 1]);
+  // Roll back across an existing cache, not just a fresh installation.
+  for (const [mode, calls] of [["js", 1], ["auto", 1], ["shadow", 1], ["js", 0], ["auto", 0]]) {
+    assert.deepStrictEqual(run("acorn", false, null, null, mode), [2, calls]);
+  }
   // The parser dependency must not itself use the consumer's parser.
   fs.mkdirSync(path.join(dir, "node_modules"));
   const custom = path.join(dir, "node_modules/parser.cjs");

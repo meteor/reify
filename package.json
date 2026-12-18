@@ -28,7 +28,11 @@
     "node": ">=4"
   },
   "scripts": {
-    "test": "node test/matrix.cjs"
+    "test": "node test/matrix.cjs",
+    "build:native": "node native/build.cjs",
+    "pack:native": "node native/pack.cjs",
+    "test:native": "node test/differential.cjs",
+    "test:packed": "node test/packed.cjs"
   },
   "dependencies": {
     "acorn": "^8.8.1",
