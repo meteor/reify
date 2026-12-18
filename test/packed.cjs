@@ -52,6 +52,32 @@ function probe(mode, native, requestNative = false) {
   });
 }
 
+// A host can inspect the counters before compiling any app code. Its hook
+// then sees the engine itself while Node is still loading that module.
+function engineFirst() {
+  const script = `
+    const assert = require("assert");
+    const { compile } = require("@meteorjs/reify/lib/compiler");
+    const engine = require.resolve("@meteorjs/reify/node/engine");
+    const proto = require("module").prototype;
+    const original = proto._compile;
+    proto._compile = function (source, filename) {
+      if (filename === engine) source = compile(source, { native: true }).code;
+      return original.call(this, source, filename);
+    };
+    const { stats } = require(engine);
+    assert.strictEqual(stats.accepted, 0);
+    const result = compile("export let n=1;n++;", { native: true });
+    assert(result.code.includes("module.runSetters"));
+    assert.strictEqual(stats.accepted, 1);
+  `;
+  const env = { ...process.env, REIFY_PARSER: "acorn", NODE_PATH: "" };
+  delete env.REIFY_ENGINE;
+  execFileSync(process.execPath, ["-e", script], {
+    cwd: temp, env, stdio: "inherit", timeout: 15000
+  });
+}
+
 // A disabled addon can use JS. A real loader or compiler error must reach
 // the caller, including a second caller in the same process.
 function addonFailure(mode, failure) {
@@ -143,6 +169,7 @@ try {
     probe("auto", true);
     probe(undefined, true, true);
     probe("js", false, true);
+    engineFirst();
     for (const mode of ["auto", "shadow", "native-required"]) {
       for (const failure of ["disabled", "read", "compile"]) addonFailure(mode, failure);
     }
