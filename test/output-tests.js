@@ -1,11 +1,7 @@
 import assert from "assert";
 import { compile } from "../lib/compiler.js";
 import { files } from "./all-files.js";
-import {
-  basename,
-  relative,
-  sep,
-} from "path";
+import { basename } from "path";
 
 const filesToTest = Object.create(null);
 // The original .js snapshots omit whitespace on removed lines. Pin those
@@ -18,10 +14,9 @@ const raw = {
   "strict": "43df5f6c02e69593e51bcfb781ffade8f38340c1747841f18af69fafe6cc3be3"
 };
 
-Object.keys(files).forEach((absPath) => {
-  const code = files[absPath];
-  const relPath = relative(__dirname, absPath);
-  const relParts = relPath.split(sep);
+Object.keys(files).forEach((relPath) => {
+  const code = files[relPath];
+  const relParts = relPath.split("/");
 
   if (relParts[0]  === "output") {
     const testName = relParts[1];

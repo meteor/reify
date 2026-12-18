@@ -44,11 +44,11 @@ describe("built-in modules", () => {
 describe("sealed module.exports objects", () => {
   it("should not pose any problems", () => {
     import { name, setName } from "./export/sealed.js";
-    import { relative } from "path";
+    import { join, relative } from "path";
 
     assert.strictEqual(
       relative(__dirname, name),
-      "export/sealed.js"
+      join("export", "sealed.js")
     );
 
     setName("oyez");

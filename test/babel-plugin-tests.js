@@ -1,5 +1,4 @@
 import assert from "assert";
-import { relative } from "path";
 import { transformFromAst } from "@babel/core";
 import { files } from "./all-files.js";
 import { parse } from "../lib/parsers/babel.js";
@@ -13,9 +12,8 @@ const filesToTest = Object.create(null);
 const methodNameRegExp =
   /\bmodule\d*(?:\.link\b|\.dynamicImport\b|\.export(?:Default)?\b|\["export"\])/;
 
-Object.keys(files).forEach((absPath) => {
-  const code = files[absPath];
-  const relPath = relative(__dirname, absPath);
+Object.keys(files).forEach((relPath) => {
+  const code = files[relPath];
 
   // These files fail to transform with es2015 preset due to problems
   // unrelated to the functionality of the Reify Babel plugin.

@@ -1,5 +1,4 @@
 import assert from "assert";
-import { relative, sep } from "path";
 import {
   compile,
   transform,
@@ -19,13 +18,12 @@ function structure(ast) {
 
 describe("compiler.transform", () => {
   function check(options) {
-    Object.keys(files).forEach(function (absPath) {
-      if (typeof options.reject === "function" &&
-          options.reject(relative(__dirname, absPath).split(sep).join("/"))) {
+    Object.keys(files).forEach(function (relPath) {
+      if (typeof options.reject === "function" && options.reject(relPath)) {
         return;
       }
 
-      const code = files[absPath];
+      const code = files[relPath];
       const ast = options.parse(code);
 
       options.moduleAlias = makeUniqueId("module", code);
@@ -37,7 +35,7 @@ describe("compiler.transform", () => {
       assert.deepStrictEqual(
         structure(compile(code, options).ast),
         structure(ast),
-        "Transform mismatch for " + absPath
+        "Transform mismatch for " + relPath
       );
     });
   }

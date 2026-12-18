@@ -1,4 +1,4 @@
-import { join } from "path";
+import { join, relative, sep } from "path";
 
 import {
   readdirSync,
@@ -23,7 +23,9 @@ function walk(dir) {
         return;
       }
 
-      files[absPath] = readFileSync(absPath, "utf8");
+      // Use the same fixture names in test filters and reports on every OS.
+      const name = relative(__dirname, absPath).split(sep).join("/");
+      files[name] = readFileSync(absPath, "utf8");
     }
   });
 }
