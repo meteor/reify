@@ -5,14 +5,61 @@
 const fs = require("fs");
 const path = require("path");
 const assert = require("assert");
-const { execFileSync } = require("child_process");
+const { execFile, execFileSync } = require("child_process");
 const root = path.resolve(__dirname, "..");
 const temp = fs.mkdtempSync(path.join(require("os").tmpdir(), "reify-consumer-"));
 const engine = require("../node/engine");
 const nativeName = engine.platformPackage();
+const platforms = ["darwin-arm64", "darwin-x64", "linux-arm64-gnu", "linux-x64-gnu", "win32-x64"];
+const common = ["--ignore-scripts", "--no-audit", "--no-fund"];
 const npm = (...args) => execFileSync(process.execPath, [process.env.npm_execpath, ...args], {
   cwd: temp, encoding: "utf8", timeout: 120000
 });
+
+// Before publication npm still needs metadata for every optional dependency
+// to produce a lock that works with npm ci. Supply just the @meteorjs scope
+// on loopback. Only the current platform has a real tarball.
+async function install(pkg, tgz) {
+  const binary = tgz && fs.readFileSync(path.join(temp, tgz));
+  const integrity = binary && "sha512-" + require("crypto").createHash("sha512")
+    .update(binary).digest("base64");
+  const server = require("http").createServer((req, res) => {
+    const name = decodeURIComponent(req.url.slice(1));
+    if (tgz && name === tgz) return res.end(binary);
+    const platform = platforms.find(p => name === "@meteorjs/reify-native-" + p);
+    if (!platform || req.method !== "GET") {
+      res.writeHead(404);
+      return res.end();
+    }
+    const [os, cpu] = platform.split("-");
+    const version = pkg.version;
+    const local = tgz && name === nativeName;
+    const manifest = {
+      name, version, os: [os], cpu: [cpu], libc: os === "linux" ? ["glibc"] : undefined,
+      dist: { tarball: url + (local ? tgz : platform + ".tgz"), integrity: local ? integrity : undefined }
+    };
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify({ name, "dist-tags": { beta: version }, versions: { [version]: manifest } }));
+  });
+  server.listen(0, "127.0.0.1");
+  await require("events").once(server, "listening");
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  try {
+    fs.writeFileSync(path.join(temp, ".npmrc"), "@meteorjs:registry=" + url + "\n");
+    const args = [process.env.npm_execpath, "install", ...common, "--prefer-offline",
+      tgz ? "--include=optional" : "--omit=optional", "./" + pkg.filename, "@babel/parser@7.19.6"];
+    await require("util").promisify(execFile)(process.execPath, args, { cwd: temp, timeout: 120000 });
+    if (tgz) {
+      const lock = require(path.join(temp, "package-lock.json"));
+      const addon = lock.packages["node_modules/" + nativeName];
+      assert(addon.optional);
+      assert.strictEqual(addon.integrity, integrity);
+      assert.strictEqual(addon.resolved, url + tgz);
+    }
+  } finally {
+    server.close();
+  }
+}
 
 function probe(mode, native, requestNative = false) {
   const script = `
@@ -150,21 +197,29 @@ function versions() {
   });
 }
 
-try {
+async function main() {
   fs.writeFileSync(path.join(temp, "package.json"), JSON.stringify({ private: true }));
   fs.writeFileSync(path.join(temp, "module.js"), "export const x=1;");
   const [pkg] = JSON.parse(npm("pack", root, "--json", "--ignore-scripts"));
   assert(!pkg.files.some(f => f.path.endsWith(".node") || f.path.startsWith("native/")));
-  const common = ["--ignore-scripts", "--no-audit", "--no-fund"];
-  npm("install", ...common, "--omit=optional", "./" + pkg.filename, "@babel/parser@7.19.6");
-  probe("auto", false);
-  npm("ci", ...common, "--offline", "--omit=optional");
-  probe("js", false);
-  versions();
+  assert.strictEqual(pkg.version, engine.revision);
+  let tgz;
   if (process.argv.includes("--native")) {
     execFileSync(process.execPath, [path.join(root, "native/pack.cjs"), temp]);
-    const tgz = fs.readdirSync(temp).find(file => file.includes("reify-native-") && file.endsWith(".tgz"));
-    npm("install", ...common, "--offline", "--save-optional", "./" + tgz);
+    tgz = fs.readdirSync(temp).find(file => file.includes("reify-native-") && file.endsWith(".tgz"));
+    assert(tgz);
+  }
+  await install(pkg, tgz);
+  const wrapper = require(path.join(temp, "node_modules/@meteorjs/reify/package.json"));
+  assert.deepStrictEqual(wrapper.optionalDependencies, Object.fromEntries(
+    platforms.map(platform => ["@meteorjs/reify-native-" + platform, pkg.version])
+  ));
+  npm("ci", ...common, "--offline", "--omit=optional");
+  probe("auto", false);
+  probe("js", false);
+  versions();
+  if (tgz) {
+    npm("ci", ...common, "--offline", "--include=optional");
     probe("native-required", true);
     probe("auto", true);
     probe(undefined, true, true);
@@ -176,6 +231,11 @@ try {
     const binary = path.join(temp, "node_modules", nativeName, "reify.node");
     const manifest = path.join(temp, "node_modules", nativeName, "package.json");
     const original = JSON.parse(fs.readFileSync(manifest));
+    assert.strictEqual(original.name, nativeName);
+    assert.strictEqual(original.version, wrapper.optionalDependencies[nativeName]);
+    assert.deepStrictEqual(original.os, [process.platform]);
+    assert.deepStrictEqual(original.cpu, [process.arch]);
+    if (process.platform === "linux") assert.deepStrictEqual(original.libc, ["glibc"]);
     fs.writeFileSync(manifest, JSON.stringify({ ...original, version: "0.0.0" }));
     probe("auto", false);
     fs.writeFileSync(manifest, JSON.stringify(original));
@@ -184,8 +244,18 @@ try {
     npm("ci", ...common, "--offline", "--omit=optional");
     assert(!fs.existsSync(binary));
     probe("auto", false);
+    // Keep the exact archives tested above for manual publication.
+    if (process.env.REIFY_PACK_DIR) {
+      const dest = path.resolve(process.env.REIFY_PACK_DIR);
+      fs.mkdirSync(dest, { recursive: true });
+      for (const file of [pkg.filename, tgz]) {
+        fs.copyFileSync(path.join(temp, file), path.join(dest, file));
+      }
+    }
   }
   console.log(pkg.filename, pkg.size, "bytes, packed consumer passed");
-} finally {
-  fs.rmSync(temp, { recursive: true, force: true });
 }
+
+main().finally(() => {
+  fs.rmSync(temp, { recursive: true, force: true });
+});

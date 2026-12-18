@@ -33,8 +33,9 @@ AssertionError: 4 === 5
 Testing the JavaScript compiler
 ---
 
-Run `npm ci` and `npm test` from this checkout. The runner uses the Node
-executable that launched it. CI covers Node 14, 16, 18, 20, 22, 24 and 26.
+Run `npm ci --omit=optional` (`npm ci --no-optional` with npm 6), then
+`npm test` from this checkout. The runner uses the Node executable that
+launched it. CI covers Node 14, 16, 18, 20, 22, 24 and 26.
 Each run checks loader cache transitions, then runs Babel and Acorn with
 top-level await off and on, cold and warm. See `test/.reports/<version>/`
 for test identities and pending flags. The matrix owns its fixture caches,
@@ -63,9 +64,25 @@ Trying the Rust text compiler
 This checkout has an experimental Node-API addon. It transforms source
 strings and emits the same Reify runtime calls. It does not replace the
 runtime, the Babel plugin, AST transforms or the Node loader. JavaScript
-is the default. There is no native install step in the published package.
+is the default. The beta uses optional npm packages for macOS (Intel and
+Apple Silicon), Linux (glibc, x64 and arm64) and Windows (x64). Using the
+addon requires Node 14 or newer with Node-API 6. Installing Reify doesn't
+require a Rust toolchain.
 
-Use a current Node and npm and Rust 1.94.0. After `npm ci`, run:
+To check an installed beta in a fresh Node process, try:
+
+```js
+const { compile } = require("@meteorjs/reify/lib/compiler");
+const { stats } = require("@meteorjs/reify/node/engine");
+const result = compile("export let n = 0; n++;", { native: true });
+console.log(result.code, stats.accepted);
+```
+
+Expect a `module.runSetters` call and one native acceptance. With
+`npm ci --omit=optional`, expect the same code and zero acceptances.
+
+To build from source, use current Node and npm with Rust 1.94.0.
+After `npm ci --omit=optional`, run:
 
 ```sh
 cargo test --locked --manifest-path native/Cargo.toml
@@ -105,8 +122,23 @@ node bench/summary.cjs ../trials.jsonl js
 ```
 
 Check `engines.accepted` as well as output hashes. These times measure
-the compiler, not a Meteor build. The local wrapper and matching platform
-tarball are for isolated tests. Keep them out of shared caches.
+the compiler, not a Meteor build.
+
+### Preparing an npm beta
+
+Keep the wrapper version and all five optional versions identical. The
+packed test uses a local registry for the platform packages and runs
+`npm ci` with and without the addon. Set `REIFY_PACK_DIR` to an absolute
+directory outside the checkout to keep the tested tarballs.
+
+The Node.js CI workflow saves one `reify-wrapper` artifact and one
+`reify-native-*` artifact per platform. It doesn't publish to npm.
+Use all six artifacts from the same passing run. Extract the archives and
+check each `.tgz` with `npm publish --dry-run --access public --tag beta <file>`.
+Publish the five platform tarballs first with `npm publish --access public
+--tag beta <file>`. Check their versions and `dist.integrity` on npm before
+publishing the wrapper with the same flags. Then install the exact wrapper
+version in a fresh project and repeat the check above.
 
 How it works
 ---

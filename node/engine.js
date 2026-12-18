@@ -4,7 +4,8 @@
 // outside the browser/runtime dependency graph.
 const options = require("../lib/options.js");
 const get = options.get;
-const version = "0.25.4-experiment.4";
+// Each wrapper only loads the addon built for the same release.
+const version = require("../package.json").version;
 const mode = process.env.REIFY_ENGINE;
 let binding;
 let loadFailure;

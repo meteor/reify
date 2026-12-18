@@ -1,4 +1,6 @@
 /examples
+/.github
+/.gitattributes
 /node_modules
 /packages
 /test
