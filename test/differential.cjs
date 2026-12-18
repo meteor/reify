@@ -110,18 +110,46 @@ function child(mode, missing) {
     }
     results.push({ id: test.id, parser: test.parser, output });
   }
+  const source = "export const x=1;";
+  const acorn = require("../lib/parsers/acorn").parse;
   const before = stats.accepted;
   const transforms = transformations(compile);
   if (mode !== "js" && !missing) assert.strictEqual(stats.accepted - before, transforms.length);
+  const unexpected = () => assert.fail("unexpected parser fallback");
+  assert.strictEqual(compile(source, { parse: acorn, onAcornSyntaxError: unexpected }).code,
+    '"use strict";module.export({x:()=>x},true);const x=1;');
+  assert.strictEqual(stats.accepted - before,
+    missing || mode === "js" ? 0 : transforms.length + 1);
   if (mode === "native-required") {
     assert.throws(() => compile("export default 1;", { ast: true }), /Native compilation required: ast/);
-    assert.throws(() => compile("export const ="), /Native compilation required: parse/);
+    assert.throws(() => compile("export const =", { onAcornSyntaxError: unexpected }),
+      /Native compilation required: parse/);
     return { results, stats, transforms };
   }
 
   const accepted = stats.accepted;
-  const source = "export const x=1;";
-  const acorn = require("../lib/parsers/acorn").parse;
+  const jsx = "export const x = <div />;";
+  const babel = require("../lib/parsers/babel").parse;
+  for (const ast of [false, true]) {
+    let fallbacks = 0;
+    const result = compile(jsx, { ast, parse: acorn, onAcornSyntaxError(text, error) {
+      assert.strictEqual(text, jsx);
+      assert(error instanceof SyntaxError);
+      assert.strictEqual(error.pos, jsx.indexOf("<"));
+      ++fallbacks;
+      return babel(text);
+    } });
+    assert.strictEqual(fallbacks, 1);
+    assert.strictEqual(result.code, compile(jsx, { ast, parse: babel }).code);
+    assert.strictEqual(!!result.ast, ast);
+  }
+  const diagnostic = Object.assign(new SyntaxError("custom"), { pos: 0 });
+  assert.throws(() => compile(jsx, {
+    parse() { throw diagnostic; }, onAcornSyntaxError: unexpected
+  }), error => error === diagnostic);
+  assert.throws(() => compile(jsx, {
+    parse: acorn, onAcornSyntaxError() { throw diagnostic; }
+  }), error => error === diagnostic);
   let calls = 0;
   const parse = text => { ++calls; return acorn(text); };
   compile(source, { parse });
@@ -132,6 +160,7 @@ function child(mode, missing) {
   try {
     compile(source);
     assert.deepStrictEqual(tokens, ["export", "const", "name", "=", "num", ";", "eof"]);
+    assert.throws(() => compile(jsx, { parse: acorn, onAcornSyntaxError: unexpected }), SyntaxError);
     assert.strictEqual(require("../lib/options").cacheKey(), null);
   } finally {
     delete options.onToken;

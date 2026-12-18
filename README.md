@@ -84,6 +84,13 @@ use JS. Unexpected loader and compiler failures propagate. Check
 refusals. `native-required` makes every refusal an error, even a no-op.
 Unset the variable and restart to return to JS.
 
+When `compile.acceptsAcornFallback` is true, callers can pass
+`onAcornSyntaxError(source, error)` alongside the built-in Acorn parser.
+Return a replacement AST (for example, from `lib/parsers/babel`) or throw
+to report unsupported syntax to the host. This keeps supported inputs
+eligible for Rust. Custom parsers, transform failures and shadow mismatches
+never trigger the callback. Without a callback the parser error propagates.
+
 For a paired compiler benchmark, set `METEOR_CHECKOUT` to a clean Core
 checkout at the revision you want to test. Write results outside the
 repository and compare the same inputs in fresh processes:
