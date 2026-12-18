@@ -65,11 +65,18 @@ This checkout has an experimental Node-API addon. It transforms source
 strings and emits the same Reify runtime calls. It does not replace the
 runtime, the Babel plugin, AST transforms or the Node loader. JavaScript
 is the default. The beta uses optional npm packages for macOS (Intel and
-Apple Silicon), Linux (glibc, x64 and arm64) and Windows (x64). Using the
-addon requires Node 14 or newer with Node-API 6. Installing Reify doesn't
-require a Rust toolchain.
+Apple Silicon), Linux (glibc 2.34 or newer, x64 and arm64) and Windows
+(x64). Using the addon requires Node 14 or newer with Node-API 6.
+Installing Reify doesn't require a Rust toolchain. If Node can't load
+the addon, `auto` and `shadow` use JavaScript.
 
-To check an installed beta in a fresh Node process, try:
+Once the beta is on npm, install it in a test project:
+
+```sh
+npm install --save-exact @meteorjs/reify@0.26.0-beta.0
+```
+
+In a fresh Node process, try:
 
 ```js
 const { compile } = require("@meteorjs/reify/lib/compiler");
