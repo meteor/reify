@@ -142,6 +142,13 @@ function addonFailure(mode, failure) {
     }
     const { compile } = require("@meteorjs/reify/lib/compiler");
     const { stats } = require("@meteorjs/reify/node/engine");
+    const options = require("@meteorjs/reify/lib/options");
+    const isAcorn = options.isAcorn;
+    let checks = 0;
+    options.isAcorn = parse => {
+      ++checks;
+      return isAcorn(parse);
+    };
     for (let i = 0; i < 2; ++i) {
       const run = () => compile("export const x=1;");
       if (failure !== "disabled") {
@@ -155,6 +162,16 @@ function addonFailure(mode, failure) {
     assert.strictEqual(loads, failure === "disabled" ? 0 : 1);
     assert.strictEqual(stats.reasons.binding || 0, failure === "disabled" ? 2 : 0);
     assert.strictEqual(stats.accepted, 0);
+    if (failure === "disabled") {
+      const source = "export let n=1; n++;";
+      if (process.env.REIFY_ENGINE === "native-required") {
+        assert.throws(() => compile(source, { ast: true }), /Native compilation required: ast/);
+      } else {
+        assert.strictEqual(checks, 1, "Skip native eligibility checks after a missing addon");
+        assert.strictEqual(compile(source, { ast: true }).ast.type, "Program");
+        assert.throws(() => compile("export const ="), SyntaxError);
+      }
+    }
   `;
   const flags = failure === "disabled" ? ["--no-addons"] : [];
   execFileSync(process.execPath, [...flags, "-e", script], {

@@ -87,6 +87,12 @@ Selection happens before the module runs, so falling back doesn't repeat
 application or plugin side effects. The Node hooks, Babel plugin and AST
 transforms stay in JavaScript.
 
+Reify tries to load the addon on the first eligible call. If it's
+unavailable, the adapter skips native eligibility checks on later calls
+in automatic or shadow mode and reports `binding` in `stats.reasons`.
+Restart Node after installing or enabling the addon. A single unsupported
+file doesn't disable Rust for other files.
+
 The [Node adapter](node/engine.js) loads `reify.node` from the local build
 or the matching optional npm package. In [Rust](native/src/lib.rs), napi-rs
 exposes `compile_module` to JavaScript as `compileModule` through Node-API.

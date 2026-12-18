@@ -90,6 +90,12 @@ function validTokens(literals, type) {
 }
 
 exports.compile = function (code, opts, parse) {
+  // Once the addon is unavailable, skip native checks on later inputs.
+  // Keep per-input diagnostics in strict mode and rethrow real load failures
+  // at the usual boundary, after checking whether the caller can use Rust.
+  if (binding === null && !loadFailure && mode !== "native-required") {
+    return unsupported("binding");
+  }
   if (get(opts, "ast")) return unsupported("ast");
   if (typeof code !== "string" || code.length > 262144) return unsupported("input");
   const dynamic = get(opts, "dynamicImport");
