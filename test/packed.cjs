@@ -14,17 +14,18 @@ const npm = (...args) => execFileSync(process.execPath, [process.env.npm_execpat
   cwd: temp, encoding: "utf8", timeout: 120000
 });
 
-function probe(mode, native) {
+function probe(mode, native, requestNative = false) {
   const script = `
     const assert = require("assert");
     const name = "@meteorjs/reify";
-    const compiler = require(name + "/lib/compiler");
+    const { compile: transform } = require(name + "/lib/compiler");
+    const compile = (text, options) => transform(text, { native: ${requestNative}, ...options });
     const source = "export const x=1;";
-    assert.strictEqual(compiler.compile(source).code,
+    assert.strictEqual(compile(source).code,
       '"use strict";module.export({x:()=>x},true);const x=1;');
-    const live = compiler.compile("let x;export {x as y};x=2;");
+    const live = compile("let x;export {x as y};x=2;");
     assert.strictEqual(live.code, '"use strict";module.export({y:()=>x});let x;module.runSetters(x=2,["y"]);');
-    const asyncCode = compiler.compile("export default await import('x');",
+    const asyncCode = compile("export default await import('x');",
       { topLevelAwait: true, dynamicImport: true }).code;
     assert(asyncCode.includes("module.exportDefault(await module.dynamicImport('x'));"));
     assert(asyncCode.endsWith("async: true });"));
@@ -32,7 +33,7 @@ function probe(mode, native) {
     let calls = 0;
     const acorn = require(name + "/lib/parsers/acorn");
     if (process.env.REIFY_ENGINE !== "native-required") {
-      compiler.compile(source, { parse(text) { ++calls; return acorn.parse(text); } });
+      compile(source, { parse(text) { ++calls; return acorn.parse(text); } });
       assert.strictEqual(calls, 1);
       assert.strictEqual(require(name + "/lib/parsers/babel").parse(source).type, "File");
       assert.strictEqual(typeof require(name + "/plugins/babel"), "function");
@@ -140,7 +141,8 @@ try {
     npm("install", ...common, "--offline", "--save-optional", "./" + tgz);
     probe("native-required", true);
     probe("auto", true);
-    probe("js", false);
+    probe(undefined, true, true);
+    probe("js", false, true);
     for (const mode of ["auto", "shadow", "native-required"]) {
       for (const failure of ["disabled", "read", "compile"]) addonFailure(mode, failure);
     }

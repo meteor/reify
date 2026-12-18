@@ -84,6 +84,10 @@ use JS. Unexpected loader and compiler failures propagate. Check
 refusals. `native-required` makes every refusal an error, even a no-op.
 Unset the variable and restart to return to JS.
 
+A Node host can also request automatic selection for one source transform
+with `compile(source, { native: true })`. This leaves other callers alone.
+An explicit `REIFY_ENGINE` takes priority, including `js` for rollback.
+
 When `compile.acceptsAcornFallback` is true, callers can pass
 `onAcornSyntaxError(source, error)` alongside the built-in Acorn parser.
 Return a replacement AST (for example, from `lib/parsers/babel`) or throw
