@@ -4,6 +4,7 @@
 name: Node.js CI
 
 on:
+  workflow_dispatch:
   push:
     branches: [ main ]
   pull_request:
@@ -19,15 +20,64 @@ jobs:
 
     strategy:
       matrix:
-        node-version: [14.x, 16.x, 18.x, 20.x, 22.x]
+        node-version: [14.x, 16.x, 18.x, 20.x, 22.x, 24.x, 26.x]
         # See supported Node.js release schedule at https://nodejs.org/en/about/releases/
 
     steps:
-    - uses: actions/checkout@v2
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
     - name: Use Node.js ${{ matrix.node-version }}
-      uses: actions/setup-node@v1
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: ${{ matrix.node-version }}
-    - run: npm ci
+        package-manager-cache: false
+    # The platform packages do not exist on npm before the first beta.
+    # npm 6 on Node 14 uses --no-optional instead of --omit=optional.
+    - run: npm ci --ignore-scripts ${{ matrix.node-version == '14.x' && '--no-optional' || '--omit=optional' }}
     - run: npm run build --if-present
     - run: npm test
+
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: rustup toolchain install 1.94.0 --profile minimal --component rustfmt,clippy
+      - run: rustup override set 1.94.0
+      - run: npm ci --ignore-scripts --omit=optional
+      - run: cargo fmt --manifest-path native/Cargo.toml --check
+      - run: cargo clippy --locked --manifest-path native/Cargo.toml --all-targets -- -D warnings
+      - run: cargo test --locked --manifest-path native/Cargo.toml
+      - run: npm run build:native
+      - run: npm run test:native
+      - run: node bench/corpus.cjs
+      - run: npm run test:packed -- --native
+        env:
+          REIFY_PACK_DIR: ${{ runner.temp }}/reify-pack
+      - run: npm test
+        env:
+          REIFY_ENGINE: shadow
+          REIFY_EXPECT_NATIVE: "1"
+      - name: Save tested platform package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reify-native-${{ matrix.os }}
+          path: ${{ runner.temp }}/reify-pack/meteorjs-reify-native-*.tgz
+          if-no-files-found: error
+      - name: Save tested JavaScript package once
+        if: matrix.os == 'ubuntu-24.04'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reify-wrapper
+          path: ${{ runner.temp }}/reify-pack/meteorjs-reify-[0-9]*.tgz
+          if-no-files-found: error

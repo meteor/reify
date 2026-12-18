@@ -29,6 +29,39 @@ function removeWrapper(compiled) {
 }
 
 describe("compiler", () => {
+  it("matches the exact text, error and evaluation contracts", () => {
+    const { fixtures, check } = require("./contracts.cjs");
+    for (const test of fixtures(process.env.REIFY_PARSER || "acorn")) check(test, compile);
+  });
+
+  it("preserves parser identity, callback count and thrown errors", () => {
+    let calls = 0;
+    const error = new Error("custom");
+    const parse = () => { ++calls; throw error; };
+    assert.strictEqual(compile("42", { parse }).identical, true);
+    assert.strictEqual(calls, 0);
+    assert.throws(() => compile("export const n=1;", { parse }), e => e === error);
+    assert.strictEqual(calls, 1);
+    const ast = require("../lib/parsers/acorn").parse("42");
+    assert.strictEqual(compile("42", { ast: true, parse: () => ast }).ast, ast);
+    assert.strictEqual(require("../lib/parsers/babylon").parse, require("../lib/parsers/babel").parse);
+    const top = require("../lib/parsers/top-level").parse("export function f(){return 1;}");
+    assert.deepStrictEqual(top.body[0].declaration.body.body, []);
+  });
+
+  it("terminates for a dollar export followed by a source map URL (#13)", () => {
+    const script = `
+      const { compile, makeUniqueId } = require(${JSON.stringify(require.resolve("../lib/compiler"))});
+      const assert = require("assert");
+      compile("export{$ as whatever};//# sourceMappingURL=index.mjs.map");
+      assert.strictEqual(makeUniqueId("$", "$ $3"), "$4");
+      assert(compile("export let n=1; \\\\u006e++;").code.includes("runSetters"));
+    `;
+    require("child_process").execFileSync(process.execPath, [
+      "--max-old-space-size=96", "-e", script
+    ], { timeout: 5000 });
+  }).timeout(7000);
+
   it("should not get confused by string literals", () => {
     assert.strictEqual(
       'a; import b from "c"; d',
@@ -73,7 +106,7 @@ describe("compiler", () => {
     assert.strictEqual(check(), true);
   });
 
-  it.skip("should transform AST when options.ast truthy", () => {
+  it("should transform AST when options.ast truthy", () => {
     function isVarDecl(node, names) {
       assert.strictEqual(node.type, "VariableDeclaration");
       assert.deepEqual(node.declarations.map((decl) => decl.id.name), names);
@@ -95,7 +128,8 @@ describe("compiler", () => {
       "export default foo + bar;"
     ].join("\n");
 
-    const result = compile(code, { ast: true });
+    // This checks the unwrapped Program, not the async function body.
+    const result = compile(code, { ast: true, topLevelAwait: false });
     let ast = result.ast;
 
     if (ast.type === "File") {
@@ -290,7 +324,7 @@ describe("compiler", () => {
     assert.ok(! removeWrapper(defaultType).startsWith('"use strict"'), defaultType);
   });
 
-  it.skip("should transform default export declaration to expression", () => {
+  it("should transform default export declaration to expression", () => {
     function parse(code) {
       const result = compile(code, { ast: true });
       let ast = result.ast;

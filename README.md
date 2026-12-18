@@ -16,6 +16,9 @@ Usage
   2. Call `require("@meteorjs/reify")` before importing modules that contain `import`
      and `export` declarations.
 
+To try the optional Rust compiler or check which compiler handled a file,
+see [One JavaScript API, two compilers](#one-javascript-api-two-compilers).
+
 You can also easily `@meteorjs/reify` the Node REPL:
 
 ```sh
@@ -30,11 +33,175 @@ AssertionError: 4 === 5
   ...
 ```
 
+Testing the JavaScript compiler
+---
+
+Run `npm ci --omit=optional` (`npm ci --no-optional` with npm 6), then
+`npm test` from this checkout. The runner uses the Node executable that
+launched it. CI covers Node 14, 16, 18, 20, 22, 24 and 26.
+Each run checks loader cache transitions, then runs Babel and Acorn with
+top-level await off and on, cold and warm. See `test/.reports/<version>/`
+for test identities and pending flags. The matrix owns its fixture caches,
+so use separate checkouts for concurrent runs.
+
+The loader reads source on hits, checks cached bytes and includes the
+parser version, compiler settings and full Reify version in cache keys.
+Custom parsers and changed parser options bypass reuse. Existing cache
+entries are ignored. Benchmark warm loads separately when evaluating the
+cost of this validation.
+
+To compare text compilation with a second installed checkout, use a
+current Node and the same dependency versions in both trees:
+
+```sh
+STOCK_REIFY=/path/to/stock node bench/compile.cjs first small plain comment > trials.jsonl
+node bench/summary.cjs trials.jsonl stock
+```
+
+The benchmark alternates fresh processes, verifies identical output hashes
+and reports the paired median improvement with a bootstrap interval.
+
+One JavaScript API, two compilers
+---
+
+Reify has two compilers behind [`compile(source, options)`](lib/compiler.js).
+Both produce JavaScript for the [same runtime](lib/runtime/index.js).
+With automatic selection, Reify can use Rust for one file and JavaScript
+for the next, without asking your build tool to handle the differences.
+
+Standalone Reify uses JavaScript by default. To let Reify choose for one
+call, pass `{ native: true }`. To enable automatic selection for the
+whole Node process, set `REIFY_ENGINE=auto` before starting it.
+
+### How automatic selection works
+
+| What Reify finds | What happens |
+|---|---|
+| Supported source and options, with a matching addon | Rust transforms the source. `compile` returns `{ code, ast: null, identical }`. |
+| Unsupported platform or a missing, disabled, incompatible or mismatched addon | The JavaScript compiler handles the source. |
+| A custom parser, an AST request, syntax or options Rust doesn't support, or source larger than 256 KiB | Reify uses JavaScript for that call. Invalid syntax can still produce a parser error. |
+| No module transformation needed | Reify can return the source with `identical: true` without calling Rust. |
+| An unexpected loader or compiler error | The error reaches the caller. Reify doesn't retry the failed transform with another compiler. |
+
+Selection happens before the module runs, so falling back doesn't repeat
+application or plugin side effects. The Node hooks, Babel plugin and AST
+transforms stay in JavaScript.
+
+Reify tries to load the addon on the first eligible call. If it's
+unavailable, the adapter skips native eligibility checks on later calls
+in automatic or shadow mode and reports `binding` in `stats.reasons`.
+Restart Node after installing or enabling the addon. A single unsupported
+file doesn't disable Rust for other files.
+
+The [Node adapter](node/engine.js) loads `reify.node` from the local build
+or the matching optional npm package. In [Rust](native/src/lib.rs), napi-rs
+exposes `compile_module` to JavaScript as `compileModule` through Node-API.
+Rust uses SWC to parse the source and edits the original text. Only the
+result crosses back to JavaScript, not the syntax tree.
+
+### Trying the Rust text compiler
+
+The beta provides prebuilt addons for macOS (Intel and Apple Silicon),
+Linux (glibc 2.34 or newer, x64 and arm64) and Windows (x64). They require
+Node 14 or newer with Node-API 6. You don't need a Rust toolchain.
+
+Once the beta is on npm, install it in a test project:
+
+```sh
+npm install --save-exact @meteorjs/reify@0.26.0-beta.0
+```
+
+In a fresh Node process with `REIFY_ENGINE` and `REIFY_PARSER` unset, try:
+
+```js
+const { compile } = require("@meteorjs/reify/lib/compiler");
+const { stats } = require("@meteorjs/reify/node/engine");
+const { code } = compile("export let n = 0; n++;", { native: true });
+console.log(code);
+console.log(stats.accepted, stats.reasons);
+```
+
+On a supported host, look for `module.runSetters` in the output and
+`stats.accepted` equal to `1`. Run `npm ci --omit=optional` and repeat in
+a new process. You'll get the same code, `0` acceptances and a `binding`
+entry in `stats.reasons`. These counters belong to the current process.
+
+### Comparing compilers and switching back
+
+An explicit `REIFY_ENGINE` overrides the per-call option. Restart Node
+after changing it.
+
+| `REIFY_ENGINE` | Behavior |
+|---|---|
+| Unset | Follow the caller's `native` option. |
+| `auto` | Try Rust first and use the fallback rules above. |
+| `js` | Force JavaScript, even if the caller requests Rust. |
+| `shadow` | Return JS. When Rust accepts the input, compare the outputs byte for byte and throw on a mismatch. |
+| `native-required` | For tests with known inputs. Throw whenever Rust can't handle a call, even a no-op. |
+
+**Meteor integration:** The separate Core experiment described in
+[PR #16](https://github.com/meteor/reify/pull/16) requests Rust for eligible
+loader, scanner and post-SWC calls with `meteor.modern: true`. Setting
+`meteor.modern.rustReify` to `false` disables just that request. With
+`meteor.modern: false`, the default is JS. Installing this beta alone
+doesn't change Meteor's configuration.
+
+### Handling parser errors
+
+When `compile.acceptsAcornFallback` is true, callers can pass
+`onAcornSyntaxError(source, error)` alongside the built-in Acorn parser.
+Return a replacement AST (for example, from `lib/parsers/babel`) or throw
+to report unsupported syntax to the host. This keeps supported inputs
+eligible for Rust. Custom parsers, transform failures and shadow mismatches
+never trigger the callback. Without a callback the parser error propagates.
+
+### Building and testing from source
+
+To build from source, use current Node and npm with Rust 1.94.0.
+After `npm ci --omit=optional`, run:
+
+```sh
+cargo test --locked --manifest-path native/Cargo.toml
+npm run build:native
+npm run test:native
+node bench/corpus.cjs
+npm run test:packed -- --native
+REIFY_ENGINE=shadow REIFY_EXPECT_NATIVE=1 npm test
+```
+
+For a paired compiler benchmark, set `METEOR_CHECKOUT` to a clean Core
+checkout at the revision you want to test. Write results outside the
+repository and compare the same inputs in fresh processes:
+
+```sh
+ARMS=js,auto node bench/compile.cjs meteor-transform > ../trials.jsonl
+node bench/summary.cjs ../trials.jsonl js
+```
+
+Check `engines.accepted` as well as output hashes. These times measure
+the compiler, not a Meteor build.
+
+### Preparing an npm beta
+
+Keep the wrapper version and all five optional versions identical. The
+packed test uses a local registry for the platform packages and runs
+`npm ci` with and without the addon. Set `REIFY_PACK_DIR` to an absolute
+directory outside the checkout to keep the tested tarballs.
+
+The Node.js CI workflow saves one `reify-wrapper` artifact and one
+`reify-native-*` artifact per platform. It doesn't publish to npm.
+Use all six artifacts from the same passing run. Extract the archives and
+check each `.tgz` with `npm publish --dry-run --access public --tag beta <file>`.
+Publish the five platform tarballs first with `npm publish --access public
+--tag beta <file>`. Check their versions and `dist.integrity` on npm before
+publishing the wrapper with the same flags. Then install the exact wrapper
+version in a fresh project and repeat the check above.
+
 How it works
 ---
 
 Code generated by the `reify` compiler relies on a [simple runtime
-API](lib/runtime.js) that can be explained through a series of
+API](lib/runtime/index.js) that can be explained through a series of
 examples. While you do not have to write this API by hand, it is designed
 to be easily human readable and writable, in part because that makes it
 easier to explain.

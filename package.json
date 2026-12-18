@@ -1,6 +1,10 @@
 {
   "name": "@meteorjs/reify",
-  "version": "0.25.4",
+  "version": "0.26.0-beta.0",
+  "publishConfig": {
+    "access": "public",
+    "tag": "beta"
+  },
   "main": "node/index.js",
   "browser": "lib/empty.js",
   "author": "Ben Newman <ben@benjamn.com>",
@@ -28,13 +32,24 @@
     "node": ">=4"
   },
   "scripts": {
-    "test": "test/run.sh"
+    "test": "node test/matrix.cjs",
+    "build:native": "node native/build.cjs",
+    "pack:native": "node native/pack.cjs",
+    "test:native": "node test/differential.cjs",
+    "test:packed": "node test/packed.cjs"
   },
   "dependencies": {
     "acorn": "^8.8.1",
     "magic-string": "^0.25.3",
     "periscopic": "^2.0.3",
     "semver": "^7.5.4"
+  },
+  "optionalDependencies": {
+    "@meteorjs/reify-native-darwin-arm64": "0.26.0-beta.0",
+    "@meteorjs/reify-native-darwin-x64": "0.26.0-beta.0",
+    "@meteorjs/reify-native-linux-arm64-gnu": "0.26.0-beta.0",
+    "@meteorjs/reify-native-linux-x64-gnu": "0.26.0-beta.0",
+    "@meteorjs/reify-native-win32-x64": "0.26.0-beta.0"
   },
   "devDependencies": {
     "@babel/core": "^7.19.6",

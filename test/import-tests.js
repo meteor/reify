@@ -1,4 +1,5 @@
 import assert from "assert";
+import { basename } from "path";
 
 const canUseImportExtensions = process.env.REIFY_PARSER !== "babel";
 
@@ -6,7 +7,7 @@ describe("import declarations", () => {
   it("should work in nested scopes", () => {
     import { name, id } from "./import/name";
     assert.strictEqual(name, "name.js");
-    assert.strictEqual(id.split("/").pop(), "name.js");
+    assert.strictEqual(basename(id), "name.js");
   });
 
   it("should cope with dependency cycles", () => {

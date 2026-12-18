@@ -1,11 +1,28 @@
 import { topLevelAwaitEnabled } from './test-options';
 const assert = require('assert');
 const reify = require('../lib/runtime/index');
-import { importSync, importAsync, importAsyncEvaluated } from './tla/nested/parent.js';
 
 (topLevelAwaitEnabled ? describe : describe.skip) ('top level await', () => {
   
   describe('evaluation order', () => {
+    it("links a cycle once and resumes the parent after a microtask", async () => {
+      const events = global.cycleEvents = [];
+      try {
+        const result = require("./tla/cycle/a");
+        assert(result instanceof Promise);
+        assert.strictEqual(Object.prototype.propertyIsEnumerable.call(
+          result, "__reifyAsyncModule"), false);
+        events.push("required");
+        Promise.resolve().then(() => events.push("tick"));
+        const first = await result;
+        assert.strictEqual(first.fromB(), "a");
+        assert.strictEqual(await require("./tla/cycle/a"), first);
+        assert.deepStrictEqual(events, ["b:start", "required", "b:end", "tick", "a"]);
+      } finally {
+        delete global.cycleEvents;
+      }
+    });
+
     let logs = [];
     beforeEach(() => {
       logs = [];
@@ -40,14 +57,18 @@ import { importSync, importAsync, importAsyncEvaluated } from './tla/nested/pare
   });
 
   describe('nested imports', () => {
+    let parent;
+    before(async () => {
+      parent = await require('./tla/nested/parent.js');
+    });
     it('should support async imports', () => {
-      const result = importSync();
+      const result = parent.importSync();
       assert.strictEqual(result.a, 3);
     });
     it('should throw for async module', () => {
       let err;
       try {
-        importAsync();
+        parent.importAsync();
       } catch (e) {
         err = e;
       }
@@ -55,7 +76,7 @@ import { importSync, importAsync, importAsyncEvaluated } from './tla/nested/pare
     });
     it('should allow nested import for evaluated async module', () => {
       // Will throw if test fails
-      importAsyncEvaluated();
+      parent.importAsyncEvaluated();
     });
   });
 
@@ -72,7 +93,7 @@ import { importSync, importAsync, importAsyncEvaluated } from './tla/nested/pare
 
   it('should set __reifyAsyncModule on promise returned by require', async () => {
     const exportsPromise = require('./tla/async-module.js');
-    assert(exportsPromise.__reifyAsyncModule, true);
+    assert.strictEqual(exportsPromise.__reifyAsyncModule, await exportsPromise);
   });
 
   it('should run setters after module finished', async () => {
@@ -191,4 +212,12 @@ import { importSync, importAsync, importAsyncEvaluated } from './tla/nested/pare
   });
 });
 
-global.topLevelAwaitTestsLoaded = true;
+if (!topLevelAwaitEnabled) {
+  describe('disabled top level await', () => {
+    it('does not wrap an await expression or evaluate the async fixtures', () => {
+      const source = 'await 0';
+      assert.strictEqual(require('../lib/compiler').compile(source).code, source);
+      assert(!require.cache[require.resolve('./tla/nested/child-async-2.js')]);
+    });
+  });
+}

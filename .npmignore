@@ -1,4 +1,11 @@
 /examples
+/.github
+/.gitattributes
 /node_modules
 /packages
 /test
+/bench
+/coverage
+/docs
+/native
+/*.tgz

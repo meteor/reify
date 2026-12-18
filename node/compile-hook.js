@@ -26,16 +26,21 @@ function extWrap(func, pkgInfo, mod, filePath) {
   }
 
   const cache = pkgInfo.cache;
-  const cacheKey = fs.mtime(filePath);
-  const cacheFilename = utils.getCacheFileName(filePath, cacheKey, pkgInfo);
+  const content = fs.readSource(filePath);
+  const cacheFilename = utils.getCacheFileName(filePath, content, pkgInfo);
 
-  let cacheValue = cache[cacheFilename];
+  let cacheValue = cacheFilename === null ? void 0 : cache[cacheFilename];
 
   if (cacheValue === true) {
     const cacheFilePath = path.join(cachePath, cacheFilename);
-    cacheValue = fs.readFile(cacheFilePath, "utf8");
-
-  } else if (typeof cacheValue !== "string") {
+    const stored = fs.readFile(cacheFilePath, "utf8");
+    // A missing or partially written entry is a miss. Never retry execution.
+    if (stored && stored.indexOf("\n") === 42) {
+      const code = stored.slice(43);
+      if (stored.slice(0, 42) === "//" + utils.checksum(code)) cacheValue = code;
+    }
+  }
+  if (typeof cacheValue !== "string") {
     const options = {
       cacheFilename,
       cachePath,
@@ -43,11 +48,10 @@ function extWrap(func, pkgInfo, mod, filePath) {
       pkgInfo
     };
 
-    const content = fs.readFile(filePath, "utf8");
     cacheValue = compiler.compile(content, options);
   }
 
-  cache[cacheFilename] = cacheValue;
+  if (cacheFilename !== null) cache[cacheFilename] = cacheValue;
 
   runtime.enable(mod);
   mod._compile(cacheValue, filePath);

@@ -24,20 +24,24 @@ function compileWithFilename(content, options) {
 
 function compileAndCache(content, options) {
   const result = compile(content, toCompileOptions(options));
-  return options.pkgInfo.cache[options.cacheFilename] = result.code;
+  if (options.cacheFilename !== null) {
+    options.pkgInfo.cache[options.cacheFilename] = result.code;
+  }
+  return result.code;
 }
 
 function compileAndWrite(content, options) {
   const result = compile(content, toCompileOptions(options));
   const code = result.code;
 
-  if (! result.identical) {
+  if (! result.identical && options.cacheFilename !== null) {
     // Only cache if the compiler made changes.
     const cacheFilePath = path.join(options.cachePath, options.cacheFilename);
     const encoding = "utf8";
     const scopePath = options.pkgInfo.path;
 
-    fs.writeFileDefer(cacheFilePath, code, { encoding, scopePath });
+    fs.writeFileDefer(cacheFilePath, "//" + utils.checksum(code) + "\n" + code,
+      { encoding, scopePath });
   }
 
   return code;

@@ -1,0 +1,2 @@
+# The output tests compare exact bytes, including newlines.
+test/output/**/*.js text eol=lf

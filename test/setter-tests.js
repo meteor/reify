@@ -1,6 +1,15 @@
 const assert = require("assert");
 
 describe("module.runSetters", () => {
+  it("keeps dollar, Unicode and escaped bindings live without touching shadows", () => {
+    import { $, café, 名, n, update, shadow } from "./setter/identifiers";
+    assert.deepStrictEqual([$, café, 名, n], [1, 2, 3, 4]);
+    assert.strictEqual(shadow(20), 21);
+    assert.strictEqual($, 1);
+    assert.strictEqual(update(), 1);
+    assert.deepStrictEqual([$, café, 名, n], [2, 3, 4, 5]);
+  });
+
   it("should be called after eval(...)", () => {
     import { value, run } from "./setter/eval";
 

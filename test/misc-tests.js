@@ -44,11 +44,11 @@ describe("built-in modules", () => {
 describe("sealed module.exports objects", () => {
   it("should not pose any problems", () => {
     import { name, setName } from "./export/sealed.js";
-    import { relative } from "path";
+    import { join, relative } from "path";
 
     assert.strictEqual(
       relative(__dirname, name),
-      "export/sealed.js"
+      join("export", "sealed.js")
     );
 
     setName("oyez");
@@ -86,6 +86,24 @@ describe("exceptional imports", () => {
 });
 
 describe("object-like module.exports", () => {
+  it("reuses the namespace across a Meteor HMR reset", () => {
+    const Entry = require("../lib/runtime/entry");
+    const id = "test/hmr";
+    const entry = Entry.getOrCreate(id, { id, exports: { old: 1 } });
+    entry.runSetters();
+    const ns = entry.namespace;
+    assert.strictEqual(ns.old, 1);
+    entry.getters = {};
+    entry.setters = {};
+    entry.module = null;
+    Object.keys(ns).forEach(key => { if (key !== "__esModule") delete ns[key]; });
+    const replacement = Entry.getOrCreate(id, { id, exports: { next: 2 } });
+    replacement.runSetters();
+    assert.strictEqual(replacement.namespace, ns);
+    assert.strictEqual(ns.next, 2);
+    assert(!("old" in ns));
+  });
+
   it("should expose their properties via `export * from ...`", () => {
     import { union, forEach } from "./export/all-lodash.js";
     assert.strictEqual(typeof union, "function");

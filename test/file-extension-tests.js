@@ -24,4 +24,16 @@ describe("file extension", () => {
       check(join(fixturePath, "a" + ext));
     });
   });
+
+  for (const ext of [".gz", ".js.gz", ".mjs.gz"]) {
+    it(`compiles ${ext} files`, () => {
+      const file = join(fixturePath, "a" + ext);
+      writeFileSync(file, require("zlib").gzipSync(content));
+      try {
+        assert.strictEqual(require(file).default, "a");
+      } finally {
+        require("fs").unlinkSync(file);
+      }
+    });
+  }
 });

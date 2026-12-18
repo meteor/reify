@@ -46,6 +46,7 @@ delete require.cache[require.resolve("../node/repl-hook.js")];
       null, // Context
       "repl", // Filename
       (err, result) => {
+        assert.ifError(err);
         // Use the globally defined assertStrictEqual to test itself!
         assertStrictEqual(typeof assertStrictEqual, "function");
         finish(r, done);
@@ -63,11 +64,9 @@ delete require.cache[require.resolve("../node/repl-hook.js")];
       context,
       "repl", // Filename
       (err, result) => {
+        assert.ifError(err);
         // Use context.strictEqual to test itself!
         context.strictEqual(typeof context.strictEqual, "function");
-        if (typeof r.close === "function") {
-          r.close();
-        }
         finish(r, done);
       }
     );
