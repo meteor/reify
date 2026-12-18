@@ -16,6 +16,9 @@ Usage
   2. Call `require("@meteorjs/reify")` before importing modules that contain `import`
      and `export` declarations.
 
+To try the optional Rust compiler or check which compiler handled a file,
+see [One JavaScript API, two compilers](#one-javascript-api-two-compilers).
+
 You can also easily `@meteorjs/reify` the Node REPL:
 
 ```sh
@@ -58,17 +61,43 @@ node bench/summary.cjs trials.jsonl stock
 The benchmark alternates fresh processes, verifies identical output hashes
 and reports the paired median improvement with a bootstrap interval.
 
-Trying the Rust text compiler
+One JavaScript API, two compilers
 ---
 
-This checkout has an experimental Node-API addon. It transforms source
-strings and emits the same Reify runtime calls. It does not replace the
-runtime, the Babel plugin, AST transforms or the Node loader. JavaScript
-is the default. The beta uses optional npm packages for macOS (Intel and
-Apple Silicon), Linux (glibc 2.34 or newer, x64 and arm64) and Windows
-(x64). Using the addon requires Node 14 or newer with Node-API 6.
-Installing Reify doesn't require a Rust toolchain. If Node can't load
-the addon, `auto` and `shadow` use JavaScript.
+Reify has two compilers behind [`compile(source, options)`](lib/compiler.js).
+Both produce JavaScript for the [same runtime](lib/runtime/index.js).
+With automatic selection, Reify can use Rust for one file and JavaScript
+for the next, without asking your build tool to handle the differences.
+
+Standalone Reify uses JavaScript by default. To let Reify choose for one
+call, pass `{ native: true }`. To enable automatic selection for the
+whole Node process, set `REIFY_ENGINE=auto` before starting it.
+
+### How automatic selection works
+
+| What Reify finds | What happens |
+|---|---|
+| Supported source and options, with a matching addon | Rust transforms the source. `compile` returns `{ code, ast: null, identical }`. |
+| Unsupported platform or a missing, disabled, incompatible or mismatched addon | The JavaScript compiler handles the source. |
+| A custom parser, an AST request, syntax or options Rust doesn't support, or source larger than 256 KiB | Reify uses JavaScript for that call. Invalid syntax can still produce a parser error. |
+| No module transformation needed | Reify can return the source with `identical: true` without calling Rust. |
+| An unexpected loader or compiler error | The error reaches the caller. Reify doesn't retry the failed transform with another compiler. |
+
+Selection happens before the module runs, so falling back doesn't repeat
+application or plugin side effects. The Node hooks, Babel plugin and AST
+transforms stay in JavaScript.
+
+The [Node adapter](node/engine.js) loads `reify.node` from the local build
+or the matching optional npm package. In [Rust](native/src/lib.rs), napi-rs
+exposes `compile_module` to JavaScript as `compileModule` through Node-API.
+Rust uses SWC to parse the source and edits the original text. Only the
+result crosses back to JavaScript, not the syntax tree.
+
+### Trying the Rust text compiler
+
+The beta provides prebuilt addons for macOS (Intel and Apple Silicon),
+Linux (glibc 2.34 or newer, x64 and arm64) and Windows (x64). They require
+Node 14 or newer with Node-API 6. You don't need a Rust toolchain.
 
 Once the beta is on npm, install it in a test project:
 
@@ -76,17 +105,51 @@ Once the beta is on npm, install it in a test project:
 npm install --save-exact @meteorjs/reify@0.26.0-beta.0
 ```
 
-In a fresh Node process, try:
+In a fresh Node process with `REIFY_ENGINE` and `REIFY_PARSER` unset, try:
 
 ```js
 const { compile } = require("@meteorjs/reify/lib/compiler");
 const { stats } = require("@meteorjs/reify/node/engine");
-const result = compile("export let n = 0; n++;", { native: true });
-console.log(result.code, stats.accepted);
+const { code } = compile("export let n = 0; n++;", { native: true });
+console.log(code);
+console.log(stats.accepted, stats.reasons);
 ```
 
-Expect a `module.runSetters` call and one native acceptance. With
-`npm ci --omit=optional`, expect the same code and zero acceptances.
+On a supported host, look for `module.runSetters` in the output and
+`stats.accepted` equal to `1`. Run `npm ci --omit=optional` and repeat in
+a new process. You'll get the same code, `0` acceptances and a `binding`
+entry in `stats.reasons`. These counters belong to the current process.
+
+### Comparing compilers and switching back
+
+An explicit `REIFY_ENGINE` overrides the per-call option. Restart Node
+after changing it.
+
+| `REIFY_ENGINE` | Behavior |
+|---|---|
+| Unset | Follow the caller's `native` option. |
+| `auto` | Try Rust first and use the fallback rules above. |
+| `js` | Force JavaScript, even if the caller requests Rust. |
+| `shadow` | Return JS. When Rust accepts the input, compare the outputs byte for byte and throw on a mismatch. |
+| `native-required` | For tests with known inputs. Throw whenever Rust can't handle a call, even a no-op. |
+
+**Meteor integration:** The separate Core experiment described in
+[PR #16](https://github.com/meteor/reify/pull/16) requests Rust for eligible
+loader, scanner and post-SWC calls with `meteor.modern: true`. Setting
+`meteor.modern.rustReify` to `false` disables just that request. With
+`meteor.modern: false`, the default is JS. Installing this beta alone
+doesn't change Meteor's configuration.
+
+### Handling parser errors
+
+When `compile.acceptsAcornFallback` is true, callers can pass
+`onAcornSyntaxError(source, error)` alongside the built-in Acorn parser.
+Return a replacement AST (for example, from `lib/parsers/babel`) or throw
+to report unsupported syntax to the host. This keeps supported inputs
+eligible for Rust. Custom parsers, transform failures and shadow mismatches
+never trigger the callback. Without a callback the parser error propagates.
+
+### Building and testing from source
 
 To build from source, use current Node and npm with Rust 1.94.0.
 After `npm ci --omit=optional`, run:
@@ -99,25 +162,6 @@ node bench/corpus.cjs
 npm run test:packed -- --native
 REIFY_ENGINE=shadow REIFY_EXPECT_NATIVE=1 npm test
 ```
-
-In a new process, `REIFY_ENGINE=shadow` compares native successes with
-JavaScript and returns the JS output. `auto` uses native successes.
-Unsupported inputs, customized parsers, and missing or disabled addons
-use JS. Unexpected loader and compiler failures propagate. Check
-`require("./node/engine").stats` in that process for accepted calls and
-refusals. `native-required` makes every refusal an error, even a no-op.
-Unset the variable and restart to return to JS.
-
-A Node host can also request automatic selection for one source transform
-with `compile(source, { native: true })`. This leaves other callers alone.
-An explicit `REIFY_ENGINE` takes priority, including `js` for rollback.
-
-When `compile.acceptsAcornFallback` is true, callers can pass
-`onAcornSyntaxError(source, error)` alongside the built-in Acorn parser.
-Return a replacement AST (for example, from `lib/parsers/babel`) or throw
-to report unsupported syntax to the host. This keeps supported inputs
-eligible for Rust. Custom parsers, transform failures and shadow mismatches
-never trigger the callback. Without a callback the parser error propagates.
 
 For a paired compiler benchmark, set `METEOR_CHECKOUT` to a clean Core
 checkout at the revision you want to test. Write results outside the
